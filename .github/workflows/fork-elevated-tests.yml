@@ -1,0 +1,70 @@
+name: Fork - Elevated File Write Tests
+
+# Fork-only workflow. VS Code's own CI runs on GitHub-hosted large runners
+# (vscode-large-runners-*) that are not available to forks, so this workflow
+# runs the elevated file write unit tests on standard GitHub-hosted runners.
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/vs/code/node/cli.ts'
+      - 'src/vs/code/node/cliFileWrite.ts'
+      - 'src/vs/code/test/node/cliFileWrite.test.ts'
+      - 'src/vs/platform/native/electron-main/nativeHostMainService.ts'
+      - 'src/vs/platform/native/node/elevatedFileWrite.ts'
+      - 'src/vs/platform/native/test/node/elevatedFileWrite.test.ts'
+      - 'build/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-elevated-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install build dependencies
+        working-directory: build
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Transpile
+        run: node build/next/index.ts transpile
+
+      - name: Run elevated file write tests
+        shell: bash
+        run: |
+          args=()
+          for f in src/vs/code/test/node/cliFileWrite.test.ts src/vs/platform/native/test/node/elevatedFileWrite.test.ts; do
+            if [ -f "$f" ]; then
+              args+=(--run "$f")
+            fi
+          done
+          node test/unit/node/index.ts "${args[@]}"
